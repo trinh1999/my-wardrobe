@@ -1,0 +1,6 @@
+# Optional browser-test image. The running web service and its Node 24 image stay unchanged.
+FROM node:24-bookworm-slim
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN npx --yes playwright@1.65.2 install --with-deps chromium
+WORKDIR /app
+CMD ["npm", "run", "test:e2e"]
