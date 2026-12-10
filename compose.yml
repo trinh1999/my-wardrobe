@@ -1,0 +1,14 @@
+services:
+  web:
+    image: node:24-bookworm-slim
+    container_name: my-wardrobe-web
+    working_dir: /app
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      HOME: /tmp
+    ports:
+      - "5173:5173"
+    volumes:
+      - .:/app
+    command: npm run dev -- --host 0.0.0.0
+    restart: unless-stopped
