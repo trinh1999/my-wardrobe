@@ -4,7 +4,7 @@ import { reactive } from "vue";
 import { useWardrobe } from "../src/stores/wardrobe";
 import { db } from "../src/services/database";
 import { item } from "./fixtures";
-import { generateOutfits } from "../src/services/recommendation";
+import { legacyOutfits as generateOutfits } from "./fixtures";
 beforeEach(async () => {
   setActivePinia(createPinia());
   await db.open();

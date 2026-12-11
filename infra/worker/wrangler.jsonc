@@ -1,0 +1,25 @@
+{
+  "name": "my-wardrobe-stylist",
+  "main": "index.ts",
+  "compatibility_date": "2026-12-11",
+  "workers_dev": false,
+  "observability": { "enabled": false },
+  "vars": {
+    "ALLOWED_ORIGIN": "https://REPLACE.github.io",
+    "TEAM_DOMAIN": "https://REPLACE.cloudflareaccess.com",
+    "ACCESS_AUD": "REPLACE_WITH_ACCESS_APPLICATION_AUD",
+    "ALLOWED_EMAILS": "REPLACE_WITH_YOUR_SIGNED_IN_EMAIL",
+  },
+  "ratelimits": [
+    {
+      "name": "USER_RATE_LIMITER",
+      "namespace_id": "1001",
+      "simple": { "limit": 6, "period": 60 },
+    },
+    {
+      "name": "GLOBAL_RATE_LIMITER",
+      "namespace_id": "1002",
+      "simple": { "limit": 20, "period": 60 },
+    },
+  ],
+}

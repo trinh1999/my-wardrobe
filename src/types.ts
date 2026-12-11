@@ -1,3 +1,4 @@
+import type { AnalysisMetadata, AiOutfitMetadata } from "./services/ai/types";
 export const categories = [
   "Áo",
   "Quần",
@@ -15,6 +16,7 @@ export const styles = [
   "Casual",
   "Năng động",
   "Cổ điển",
+  "Hàn Quốc",
 ] as const;
 export const seasons = [
   "Quanh năm",
@@ -41,6 +43,9 @@ export interface Clothing {
   name: string;
   category: Category;
   subcategory: string;
+  ai?: AnalysisMetadata;
+  profile?: import("./services/ai/types").SmartClothingProfile;
+  aiCrop?: import("./services/ai/types").ImageCrop;
   image: Blob;
   processedImage?: Blob;
   color: string;
@@ -58,6 +63,7 @@ export interface Clothing {
   updatedAt: string;
 }
 export interface Outfit {
+  ai?: AiOutfitMetadata;
   id: string;
   name: string;
   clothingIds: string[];

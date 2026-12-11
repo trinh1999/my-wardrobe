@@ -5,7 +5,7 @@ import { Heart } from "@lucide/vue";
 import { useWardrobe } from "../stores/wardrobe";
 import { useUi } from "../stores/ui";
 import ClothingCard from "../components/ClothingCard.vue";
-import OutfitCard from "../components/OutfitCard.vue";
+import RefinableOutfit from "../components/RefinableOutfit.vue";
 import EmptyState from "../components/EmptyState.vue";
 const store = useWardrobe(),
   ui = useUi(),
@@ -35,7 +35,7 @@ const favorites = computed(() => store.clothes.filter((c) => c.favorite));
   </div>
   <template v-if="tab === 'outfits'"
     ><div v-if="store.outfits.length" class="outfit-grid">
-      <OutfitCard
+      <RefinableOutfit
         v-for="outfit in store.outfits"
         :key="outfit.id"
         :outfit="outfit"

@@ -1,3 +1,4 @@
+import { diverse } from "./outfitDiversity";
 import type { Clothing, Outfit, RecommendationOptions } from "../types";
 
 function hue(hex: string) {
@@ -111,11 +112,81 @@ export function evaluateOutfit(
       3;
   if (items.some((c) => !matches(c.seasons, options.season, "Quanh năm")))
     reasons.add("Có món chưa khớp mùa; cân nhắc độ dày trước khi mặc.");
+  const styleMismatch = items.filter(
+    (c) => c.styles.length && !matches(c.styles, options.style),
+  ).length;
+  score -= styleMismatch * 9;
+  const fits = items
+    .filter((c) => ["Áo", "Quần", "Váy"].includes(c.category))
+    .map((c) => (c.profile?.fit ?? c.ai?.data.fit ?? "").toLowerCase());
+  if (fits.length === 2 && fits.every((f) => /rộng|oversize/.test(f))) {
+    score -= 9;
+    reasons.add("Cả hai phần đều rộng; thử sơ vin để cân bằng tỷ lệ.");
+  }
+  if (items.some((c) => !isSeasonCompatible(c, options.season))) score -= 30;
+  if (outfitViolations(items, options).length) score -= 20;
   return {
     score: Math.max(0, Math.min(100, Math.round(score))),
     reasons: [...reasons].slice(0, 5),
   };
 }
+export function isSeasonCompatible(item: Clothing, season: string) {
+  return (
+    !season ||
+    season === "Quanh năm" ||
+    !item.seasons.length ||
+    item.seasons.includes("Quanh năm") ||
+    item.seasons.includes(season)
+  );
+}
+export function outfitViolations(
+  items: Clothing[],
+  options: RecommendationOptions,
+): string[] {
+  const issues: string[] = [];
+  const count = (category: string) =>
+    items.filter((c) => c.category === category).length;
+  if (
+    count("Đầm")
+      ? count("Đầm") !== 1 || count("Áo") + count("Quần") + count("Váy") > 0
+      : count("Áo") !== 1 || count("Quần") + count("Váy") !== 1
+  )
+    issues.push("Thiếu hoặc xung đột phần trang phục chính");
+  if (new Set(items.map((c) => c.id)).size !== items.length)
+    issues.push("Trùng món đồ");
+  if (items.some((c) => !isSeasonCompatible(c, options.season)))
+    issues.push("Không phù hợp mùa");
+  if (items.filter((c) => c.pattern !== "Trơn").length > 1)
+    issues.push("Họa tiết cạnh tranh");
+  if (
+    items.filter((c) => {
+      const color = hue(c.color);
+      return color.saturation > 0.6 && color.light > 0.2 && color.light < 0.8;
+    }).length > 2
+  )
+    issues.push("Quá nhiều màu nổi");
+  if (
+    ["Đi làm", "Dự tiệc"].includes(options.occasion) &&
+    items.some((c) => c.occasions.includes("Vận động") && c.formality === 1)
+  )
+    issues.push("Đồ thể thao lệch hoàn cảnh");
+  if (
+    options.occasion === "Dự tiệc" &&
+    items.some(
+      (c) =>
+        ["Áo", "Quần", "Váy", "Đầm"].includes(c.category) && c.formality < 2,
+    )
+  )
+    issues.push("Thiếu độ trang trọng");
+  if (
+    Math.max(...items.map((c) => c.formality)) -
+      Math.min(...items.map((c) => c.formality)) >
+    1
+  )
+    issues.push("Độ trang trọng không đồng nhất");
+  return issues;
+}
+export const MIN_OUTFIT_SCORE = 75;
 export function generateOutfits(
   clothes: Clothing[],
   options: RecommendationOptions,
@@ -126,40 +197,25 @@ export function generateOutfits(
   )
     return [];
   const anchor = clothes.find((c) => c.id === options.anchorId);
-  const rank = (item: Clothing) =>
-    (matches(item.styles, options.style) ? 4 : 0) +
-    (matches(item.seasons, options.season, "Quanh năm") ? 4 : 0) +
-    (matches(item.occasions, options.occasion) ? 4 : 0) -
-    item.wearCount * 0.01;
-  const sorted = [...clothes].sort(
-    (a, b) => rank(b) - rank(a) || a.id.localeCompare(b.id),
-  );
-  const pool = (category: string) => {
-    const items = sorted.filter((c) => c.category === category);
-    if (anchor?.category === category) return [anchor];
-    // Rotate the candidate window on regeneration, even for large wardrobes.
-    const offset = Math.abs(options.seed ?? 0) % (items.length || 1);
-    return [...items.slice(offset), ...items.slice(0, offset)].slice(0, 10);
-  };
-  const tops = pool("Áo"),
-    bottoms = [...pool("Quần"), ...pool("Váy")],
-    dresses = pool("Đầm");
-  const bases: Clothing[][] = [];
-  for (const top of tops)
-    for (const bottom of bottoms) bases.push([top, bottom]);
-  for (const dress of dresses) bases.push([dress]);
-  // Partial looks are honest about missing essentials.
-  if (!bases.length) {
-    const essentials =
-      anchor && ["Áo", "Quần", "Váy", "Đầm"].includes(anchor.category)
+  const rank = (c: Clothing) =>
+    (matches(c.styles, options.style) ? 8 : 0) +
+    (matches(c.occasions, options.occasion) ? 8 : 0) +
+    (c.favorite ? 1 : 0);
+  const eligible = clothes
+    .filter((c) => isSeasonCompatible(c, options.season))
+    .sort((a, b) => rank(b) - rank(a) || a.id.localeCompare(b.id));
+  const pool = (category: string) =>
+    anchor?.category === category
+      ? eligible.some((c) => c.id === anchor.id)
         ? [anchor]
-        : sorted
-            .filter((c) => ["Áo", "Quần", "Váy", "Đầm"].includes(c.category))
-            .slice(0, 10);
-    for (const c of essentials) bases.push([c]);
-    if (!bases.length && anchor) bases.push([anchor]);
-    if (!bases.length) bases.push([sorted[0]!]);
-  }
+        : []
+      : eligible.filter((c) => c.category === category).slice(0, 12);
+  const bases: Clothing[][] = [];
+  for (const top of pool("Áo"))
+    for (const bottom of [...pool("Quần"), ...pool("Váy")])
+      bases.push([top, bottom]);
+  for (const dress of pool("Đầm")) bases.push([dress]);
+  // Missing bases produce an honest empty state, never a partial outfit dressed up as complete.
   const candidates: {
     items: Clothing[];
     evaluation: ReturnType<typeof evaluateOutfit>;
@@ -171,79 +227,84 @@ export function generateOutfits(
       !base.some((c) => c.id === anchor.id)
     )
       continue;
-    for (let variant = 0; variant < 5; variant++) {
-      const items = [...base];
-      for (const category of ["Giày dép", "Túi xách", "Phụ kiện", "Áo khoác"]) {
-        if (items.some((item) => item.category === category)) continue;
-        const list = pool(category);
+    const shoes = pool("Giày dép");
+    for (const shoe of shoes.length ? shoes : [undefined]) {
+      const complete = shoe ? [...base, shoe] : [...base];
+      const variants: Clothing[][] = [complete];
+      // Add optional pieces individually, choosing by full-look score, not rotating arbitrary slots.
+      for (const category of ["Túi xách", "Phụ kiện", "Áo khoác"]) {
         if (
-          !list.length ||
-          (category === "Áo khoác" &&
-            options.season === "Mùa nóng" &&
-            anchor?.category !== category)
-        )
-          continue;
-        if (
-          (category === "Túi xách" || category === "Phụ kiện") &&
-          variant === 4 &&
+          category === "Áo khoác" &&
+          options.season === "Mùa nóng" &&
           anchor?.category !== category
         )
           continue;
-        const chosen = list[(variant + (options.seed ?? 0)) % list.length]!;
-        items.push(chosen);
+        for (const optional of pool(category).slice(0, 4))
+          variants.push([...complete, optional]);
       }
-      if (anchor && !items.some((c) => c.id === anchor.id)) continue;
-      candidates.push({ items, evaluation: evaluateOutfit(items, options) });
+      for (let items of variants) {
+        if (anchor && !items.some((c) => c.id === anchor.id)) {
+          if (
+            ["Áo", "Quần", "Váy", "Đầm", "Giày dép"].includes(anchor.category)
+          )
+            continue;
+          items = [
+            ...items.filter((c) => c.category !== anchor.category),
+            anchor,
+          ];
+        }
+        if (outfitViolations(items, options).length) continue;
+        const evaluation = evaluateOutfit(items, options);
+        if (evaluation.score >= MIN_OUTFIT_SCORE)
+          candidates.push({ items, evaluation });
+      }
     }
   }
   const seen = new Set<string>();
-  const unique = candidates.filter((c) => {
-    const key = c.items
-      .map((i) => i.id)
-      .sort()
-      .join("|");
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-  unique.sort((a, b) => b.evaluation.score - a.evaluation.score);
-  const selected: typeof unique = [];
-  while (unique.length && selected.length < 5) {
-    unique.sort((a, b) => {
-      const adjusted = (c: typeof a) =>
-        c.evaluation.score -
-        selected.reduce(
-          (sum, s) =>
-            sum +
-            (c.items.filter((i) => s.items.some((j) => j.id === i.id)).length /
-              Math.max(c.items.length, s.items.length)) *
-              12,
-          0,
-        );
-      return adjusted(b) - adjusted(a);
-    });
-    selected.push(unique.shift()!);
+  const unique = candidates
+    .filter((c) => {
+      const key = c.items
+        .map((i) => i.id)
+        .sort()
+        .join("|");
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort(
+      (a, b) =>
+        b.evaluation.score - a.evaluation.score ||
+        a.items.length - b.items.length,
+    );
+  // Regenerate only rotates tied-quality candidates; it never promotes a weaker outfit.
+  const offset = Math.abs(options.seed ?? 0);
+  const tied = unique.filter(
+    (c) => c.evaluation.score === unique[0]?.evaluation.score,
+  );
+  if (tied.length && offset) {
+    const shift = offset % tied.length;
+    unique.splice(
+      0,
+      tied.length,
+      ...tied.slice(shift),
+      ...tied.slice(0, shift),
+    );
   }
-  return selected.map((c, index) => {
-    const has = (category: string) =>
-      c.items.some((i) => i.category === category);
-    const missing: string[] = [];
-    if (!has("Đầm")) {
-      if (!has("Áo")) missing.push("Áo phù hợp");
-      if (!has("Quần") && !has("Váy")) missing.push("Quần hoặc váy");
-    }
-    if (!has("Giày dép")) missing.push("Giày dép phù hợp");
+  const selected = diverse(unique, (c) => c.items, options);
+  return selected.map((candidate, index) => {
     const now = new Date().toISOString();
     return {
       id: crypto.randomUUID(),
-      name: `${options.style} · ${["Nhẹ nhàng", "Cân bằng", "Điểm nhấn", "Tự nhiên", "Mới mẻ"][index]}`,
-      clothingIds: c.items.map((i) => i.id),
-      ...c.evaluation,
+      name: `${options.style} · ${["Cân bằng", "Nhẹ nhàng", "Điểm nhấn", "Tự nhiên", "Gọn gàng"][index]}`,
+      clothingIds: candidate.items.map((c) => c.id),
+      ...candidate.evaluation,
       tips:
         options.occasion === "Đi làm"
-          ? "Giữ phom đồ gọn gàng, thử sơ vin và chọn phụ kiện tiết chế."
-          : "Thử xắn nhẹ tay áo hoặc tạo một điểm nhấn nhỏ bằng phụ kiện sẵn có.",
-      missing,
+          ? "Giữ phom đồ gọn gàng, thử sơ vin và phụ kiện tiết chế."
+          : "Chọn một điểm nhấn, cân bằng tỷ lệ rộng và ôm khi thử trước gương.",
+      missing: candidate.items.some((c) => c.category === "Giày dép")
+        ? []
+        : ["Giày dép phù hợp"],
       notes: "",
       wearCount: 0,
       createdAt: now,

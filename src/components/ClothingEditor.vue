@@ -9,10 +9,12 @@ import {
   patterns,
   type Clothing,
 } from "../types";
+import { toPlainData } from "../services/cloneable";
 import { processImage } from "../services/images";
 import { friendlyError } from "../services/database";
 import { useWardrobe } from "../stores/wardrobe";
 import { useUi } from "../stores/ui";
+import AiAnalysisPanel from "./AiAnalysisPanel.vue";
 import ItemImage from "./ItemImage.vue";
 import ConfirmDialog from "./ConfirmDialog.vue";
 const store = useWardrobe(),
@@ -21,16 +23,7 @@ const dialog = ref<HTMLDialogElement>(),
   upload = ref<HTMLInputElement>(),
   camera = ref<HTMLInputElement>();
 const drafts = ref<Clothing[]>(
-  ui.editingItem
-    ? [
-        {
-          ...ui.editingItem,
-          styles: [...ui.editingItem.styles],
-          seasons: [...ui.editingItem.seasons],
-          occasions: [...ui.editingItem.occasions],
-        },
-      ]
-    : [],
+  ui.editingItem ? [toPlainData(ui.editingItem)] : [],
 );
 const selected = ref(0),
   busy = ref(false),
@@ -59,6 +52,8 @@ async function importFiles(event: Event) {
     try {
       const processed = await processImage(file);
       if (ui.editingItem && draft.value) {
+        // Keep provenance so the old visual profile is explicitly marked stale.
+        draft.value.aiCrop = undefined;
         draft.value.image = processed.image;
         draft.value.processedImage = undefined;
         draft.value.color = processed.color;
@@ -194,9 +189,16 @@ async function remove() {
             </button>
           </div>
           <p class="helper">
-            Tối đa 20 MB/ảnh · Tự động nén còn tối đa 1200px. Ảnh chỉ được lưu
-            trên thiết bị.
+            Tối đa 20 MB/ảnh · Tự động nén còn tối đa 1200px. Ảnh lưu trên thiết
+            bị; chỉ gửi ảnh nhỏ tới Google khi bạn bật và sử dụng AI.
           </p>
+          <AiAnalysisPanel
+            :items="drafts"
+            :selected="selected"
+            :existing="!!ui.editingItem"
+            @dirty="dirty = true"
+            @busy="busy = $event"
+          />
           <div v-if="drafts.length > 1" class="draft-strip">
             <button
               v-for="(item, i) in drafts"
@@ -220,6 +222,53 @@ async function remove() {
           </button>
         </div>
         <div v-if="draft" class="form-fields">
+          <fieldset v-if="draft.ai" class="ai-visual-fields">
+            <legend>Mô tả thị giác AI · có thể chỉnh sửa</legend>
+            <label
+              v-for="field in [
+                'cut',
+                'fit',
+                'length',
+                'neckline',
+                'sleeves',
+                'undertone',
+                'texture',
+                'layeringRole',
+                'visualWeight',
+                'description',
+              ] as const"
+              :key="field"
+              >{{
+                {
+                  cut: "Kiểu dáng",
+                  fit: "Form dáng",
+                  length: "Độ dài",
+                  neckline: "Kiểu cổ",
+                  sleeves: "Kiểu tay áo",
+                  undertone: "Undertone",
+                  texture: "Texture",
+                  layeringRole: "Vai trò layering",
+                  visualWeight: "Độ nặng thị giác",
+                  description: "Mô tả thời trang",
+                }[field]
+              }}<input v-model="draft.ai.data[field]" maxlength="1500"
+            /></label>
+            <label
+              >Đặc điểm nổi bật (mỗi dòng một ý)<textarea
+                :value="draft.ai.data.highlights.join('\n')"
+                rows="3"
+                maxlength="1500"
+                @input="
+                  draft.ai.data.highlights = (
+                    $event.target as HTMLTextAreaElement
+                  ).value
+                    .split('\n')
+                    .filter(Boolean)
+                    .slice(0, 12)
+                "
+              />
+            </label>
+          </fieldset>
           <label
             >Tên món đồ <span class="required">*</span
             ><input

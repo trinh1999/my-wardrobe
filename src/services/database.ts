@@ -1,20 +1,40 @@
 import Dexie, { type Table } from "dexie";
 import type { Clothing, Outfit, WearEntry, Setting } from "../types";
 
-export const SCHEMA_VERSION = 1;
+import type {
+  AnalysisCache,
+  OutfitFeedback,
+  AnalysisJob,
+  RecommendationCache,
+} from "./ai/types";
+
+export const SCHEMA_VERSION = 3;
 export class WardrobeDatabase extends Dexie {
   clothes!: Table<Clothing, string>;
   outfits!: Table<Outfit, string>;
   wearHistory!: Table<WearEntry, string>;
   settings!: Table<Setting, string>;
+  aiAnalysis!: Table<AnalysisCache, string>;
+  feedback!: Table<OutfitFeedback, string>;
+  analysisJobs!: Table<AnalysisJob, string>;
+  recommendationCache!: Table<RecommendationCache, string>;
   constructor(name = "my-wardrobe") {
     super(name);
     // Never change an existing version: add .version(2).stores(...).upgrade(...) for migrations.
-    this.version(SCHEMA_VERSION).stores({
+    this.version(1).stores({
       clothes: "id, category, color, createdAt, wearCount, *styles, *seasons",
       outfits: "id, createdAt, wearCount",
       wearHistory: "id, outfitId, wornAt",
       settings: "key",
+    });
+    // Additive v2: preserve all v1 stores and user records unchanged.
+    this.version(2).stores({
+      aiAnalysis: "key, imageHash, model",
+      feedback: "id, outfitId, rating, createdAt",
+    });
+    this.version(3).stores({
+      analysisJobs: "id, state",
+      recommendationCache: "key, fingerprint, createdAt",
     });
   }
 }
@@ -26,6 +46,10 @@ export function friendlyError(error: unknown): string {
       : "";
   if (name.includes("Quota"))
     return "Bộ nhớ thiết bị đã đầy. Hãy sao lưu rồi xóa bớt ảnh hoặc món đồ.";
+  if (name === "DataError")
+    return "Dữ liệu backup không hợp lệ để lưu. Vui lòng kiểm tra file và thử lại. Dữ liệu hiện có vẫn được giữ nguyên.";
+  if (name.includes("DataClone"))
+    return "Không thể lưu dữ liệu vì có giá trị không được hỗ trợ. Vui lòng chọn lại file backup hoặc thử lại thao tác. Dữ liệu hiện có vẫn được giữ nguyên.";
   if (
     name.includes("Database") ||
     name.includes("Security") ||
@@ -50,6 +74,7 @@ export async function deleteClothing(id: string, database = db) {
         if (clothingIds.length)
           await database.outfits.update(outfit.id, {
             clothingIds,
+            ai: undefined,
             missing: [...outfit.missing, "Một món đồ đã bị xóa khỏi tủ"],
             updatedAt: new Date().toISOString(),
           });

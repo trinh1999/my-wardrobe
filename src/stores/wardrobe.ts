@@ -1,5 +1,7 @@
+import { profileForEdit } from "../services/ai/profiles";
 import { defineStore } from "pinia";
-import { ref, toRaw } from "vue";
+import { ref } from "vue";
+import { toPlainData } from "../services/cloneable";
 import {
   db,
   deleteClothing,
@@ -61,16 +63,10 @@ export const useWardrobe = defineStore("wardrobe", () => {
   }
   async function saveClothes(items: Clothing[]) {
     return run(async () => {
-      await db.transaction("rw", db.clothes, () =>
-        db.clothes.bulkPut(
-          items.map((item) => ({
-            ...toRaw(item),
-            styles: [...item.styles],
-            seasons: [...item.seasons],
-            occasions: [...item.occasions],
-          })),
-        ),
-      );
+      const records = toPlainData(items);
+      for (const record of records)
+        await profileForEdit(record, await db.clothes.get(record.id));
+      await db.transaction("rw", db.clothes, () => db.clothes.bulkPut(records));
       return true;
     }, "Đã lưu vào tủ đồ của bạn.");
   }
@@ -92,13 +88,12 @@ export const useWardrobe = defineStore("wardrobe", () => {
   async function saveOutfit(outfit: Outfit) {
     return run(
       async () => {
-        await db.outfits.put({
-          ...toRaw(outfit),
-          clothingIds: [...outfit.clothingIds],
-          reasons: [...outfit.reasons],
-          missing: [...outfit.missing],
-          updatedAt: new Date().toISOString(),
-        });
+        await db.outfits.put(
+          toPlainData({
+            ...outfit,
+            updatedAt: new Date().toISOString(),
+          }),
+        );
         return true;
       },
       "Đã lưu outfit yêu thích.",

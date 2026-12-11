@@ -162,6 +162,12 @@ test("empty dashboard, upload, CRUD, recommendations, favorites and ZIP restore"
     .getByRole("button", { name: "Thay thế dữ liệu", exact: true })
     .click();
   await expect(page.getByRole("dialog")).not.toBeVisible();
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: "Đã khôi phục dữ liệu thành công." }),
+  ).toBeVisible();
+  await expect(page.getByRole("alert")).not.toBeVisible();
   await page.goto("/#/favorites");
   await expect(
     page.getByRole("heading", { name: "Đi làm thứ hai" }),

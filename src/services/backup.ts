@@ -1,5 +1,14 @@
 import JSZip from "jszip";
 import {
+  analysisMetadataSchema,
+  cropSchema,
+  profileSchema,
+  aiOutfitSchema,
+  feedbackSchema,
+  isBackupSetting,
+} from "./ai/backupData";
+import type { OutfitFeedback } from "./ai/types";
+import {
   categories,
   type Clothing,
   type Outfit,
@@ -7,6 +16,7 @@ import {
   type WearEntry,
 } from "../types";
 import { db, SCHEMA_VERSION, type WardrobeDatabase } from "./database";
+import { toPlainData } from "./cloneable";
 
 const MAX_ZIP = 100 * 1024 * 1024,
   MAX_TOTAL = 250 * 1024 * 1024,
@@ -27,12 +37,14 @@ interface Manifest {
   outfits: Outfit[];
   wearHistory: WearEntry[];
   settings: Setting[];
+  feedback?: OutfitFeedback[];
 }
 export interface BackupData {
   clothes: Clothing[];
   outfits: Outfit[];
   wearHistory: WearEntry[];
   settings: Setting[];
+  feedback?: OutfitFeedback[];
 }
 function assert(
   condition: unknown,
@@ -84,6 +96,24 @@ function validateClothing(raw: unknown): asserts raw is ClothingRecord {
   );
   date(raw.createdAt);
   date(raw.updatedAt);
+  if (raw.profile !== undefined) {
+    const result = profileSchema.safeParse(raw.profile);
+    assert(
+      result.success && result.data.id === raw.id,
+      "Hồ sơ trang phục trong backup không hợp lệ.",
+    );
+    raw.profile = result.data;
+  }
+  if (raw.aiCrop !== undefined) {
+    const crop = cropSchema.safeParse(raw.aiCrop);
+    assert(crop.success, "Vùng cắt ảnh AI trong backup không hợp lệ.");
+    raw.aiCrop = crop.data;
+  }
+  if (raw.ai !== undefined) {
+    const result = analysisMetadataSchema.safeParse(raw.ai);
+    assert(result.success, "Thông tin phân tích AI trong backup không hợp lệ.");
+    raw.ai = result.data;
+  }
 }
 function validateOutfit(raw: unknown): asserts raw is Outfit {
   object(raw);
@@ -106,6 +136,69 @@ function validateOutfit(raw: unknown): asserts raw is Outfit {
   );
   date(raw.createdAt);
   date(raw.updatedAt);
+  if (raw.ai !== undefined) {
+    const result = aiOutfitSchema.safeParse(raw.ai);
+    assert(result.success, "Thông tin outfit AI trong backup không hợp lệ.");
+    assert(
+      new Set(result.data.itemIds).size === result.data.itemIds.length &&
+        result.data.itemIds.length === (raw.clothingIds as string[]).length &&
+        result.data.itemIds.every((id) =>
+          (raw.clothingIds as string[]).includes(id),
+        ),
+      "ID outfit AI không khớp.",
+    );
+    assert(
+      !result.data?.anchorItemId ||
+        result.data.itemIds.includes(result.data.anchorItemId),
+      "ID món chủ đạo AI không khớp.",
+    );
+    const refinement = result.data.refinement;
+    if (refinement) {
+      const same = (a: string[], b: string[]) =>
+        a.length === b.length &&
+        [...a].sort().join("|") === [...b].sort().join("|");
+      assert(
+        same(refinement.refinedItemIds, result.data.itemIds) &&
+          same(
+            refinement.keptItemIds,
+            refinement.originalItemIds.filter((id) =>
+              refinement.refinedItemIds.includes(id),
+            ),
+          ) &&
+          same(
+            refinement.addedItemIds,
+            refinement.refinedItemIds.filter(
+              (id) => !refinement.originalItemIds.includes(id),
+            ),
+          ) &&
+          same(
+            refinement.removedItemIds,
+            refinement.originalItemIds.filter(
+              (id) => !refinement.refinedItemIds.includes(id),
+            ),
+          ) &&
+          refinement.verifiedImageIds.every((id) =>
+            refinement.originalItemIds.includes(id),
+          ) &&
+          [
+            refinement.originalItemIds,
+            refinement.refinedItemIds,
+            refinement.verifiedImageIds,
+          ].every((ids) => new Set(ids).size === ids.length) &&
+          (result.data.refinementOptions?.keepAnchor === false ||
+            !result.data.requestContext?.anchorId ||
+            result.data.itemIds.includes(result.data.requestContext.anchorId)),
+        "Thông tin nâng cao không khớp phiên bản outfit trong backup.",
+      );
+      assert(
+        (refinement.stylingActions ?? []).every((a) =>
+          a.itemIds.every((id) => refinement.refinedItemIds.includes(id)),
+        ),
+        "Hướng dẫn styling tham chiếu món không thuộc outfit trong backup.",
+      );
+    }
+    raw.ai = result.data;
+  }
 }
 function uniqueIds(records: { id: string }[]) {
   assert(
@@ -118,7 +211,10 @@ export async function exportBackup(database = db): Promise<Blob> {
     clothes: await database.clothes.toArray(),
     outfits: await database.outfits.toArray(),
     wearHistory: await database.wearHistory.toArray(),
-    settings: await database.settings.toArray(),
+    settings: (await database.settings.toArray()).filter((s) =>
+      isBackupSetting(s.key),
+    ),
+    feedback: await database.feedback.toArray(),
   }));
   const zip = new JSZip();
   const clothes: ClothingRecord[] = [];
@@ -217,12 +313,21 @@ export async function readBackup(file: Blob): Promise<BackupData> {
   object(raw);
   assert(raw.format === "my-wardrobe");
   assert(
-    raw.schemaVersion === SCHEMA_VERSION,
+    raw.schemaVersion === 1 ||
+      raw.schemaVersion === 2 ||
+      raw.schemaVersion === SCHEMA_VERSION,
     "Phiên bản backup chưa được hỗ trợ. Hãy cập nhật ứng dụng trước.",
   );
   for (const key of ["clothes", "outfits", "wearHistory", "settings"])
     assert(Array.isArray(raw[key]) && raw[key].length <= 10000);
+  const feedbackResult = feedbackSchema
+    .array()
+    .max(10000)
+    .safeParse(raw.feedback ?? []);
+  assert(feedbackResult.success, "Feedback trong backup không hợp lệ.");
+  raw.feedback = feedbackResult.data;
   const manifest = raw as unknown as Manifest;
+  uniqueIds(manifest.feedback ?? []);
   manifest.clothes.forEach(validateClothing);
   manifest.outfits.forEach(validateOutfit);
   uniqueIds(manifest.clothes);
@@ -303,7 +408,8 @@ export async function readBackup(file: Blob): Promise<BackupData> {
     clothes,
     outfits: manifest.outfits,
     wearHistory: manifest.wearHistory,
-    settings: manifest.settings,
+    settings: manifest.settings.filter((s) => isBackupSetting(s.key)),
+    feedback: manifest.feedback ?? [],
   };
 }
 export async function restoreBackup(
@@ -311,22 +417,28 @@ export async function restoreBackup(
   mode: "merge" | "replace",
   database: WardrobeDatabase = db,
 ) {
+  // The validated backup may have passed through a Vue ref or Pinia state.
+  // Snapshot before starting the transaction; never pass reactive records to IDB.
+  const plain = toPlainData(data);
   await database.transaction("rw", database.tables, async () => {
     if (mode === "replace")
       for (const table of database.tables) await table.clear();
     // Merge keeps existing records with matching IDs. A backup never overwrites newer local edits.
-    for (const item of data.clothes)
+    for (const item of plain.clothes)
       if (mode === "replace" || !(await database.clothes.get(item.id)))
         await database.clothes.put(item);
-    for (const item of data.outfits)
+    for (const item of plain.outfits)
       if (mode === "replace" || !(await database.outfits.get(item.id)))
         await database.outfits.put(item);
-    for (const item of data.wearHistory)
+    for (const item of plain.wearHistory)
       if (mode === "replace" || !(await database.wearHistory.get(item.id)))
         await database.wearHistory.put(item);
-    for (const item of data.settings)
+    for (const item of plain.settings.filter((s) => isBackupSetting(s.key)))
       if (mode === "replace" || !(await database.settings.get(item.key)))
         await database.settings.put(item);
+    for (const item of plain.feedback ?? [])
+      if (mode === "replace" || !(await database.feedback.get(item.id)))
+        await database.feedback.put(item);
   });
 }
 export function downloadBlob(blob: Blob, name: string) {

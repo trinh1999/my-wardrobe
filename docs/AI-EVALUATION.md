@@ -1,6 +1,8 @@
 # Đánh giá AI chạy trên thiết bị — 10/12/2026
 
-Quyết định hiện tại: nhập danh mục thủ công, Canvas phân tích màu, chưa tích hợp model nhận diện hoặc xóa nền. Không có nút AI mô phỏng. Interface `ImageProcessor` và trường Blob `processedImage` đã chuẩn bị trong `src/types.ts`.
+> Ghi chép lịch sử trước Phase 5. AI Gemini tùy chọn hiện đã được triển khai; xem [báo cáo mới](PHASE-5-AI-STYLIST.md). Đánh giá xóa nền trên thiết bị dưới đây vẫn là phạm vi chưa tích hợp.
+
+Quyết định tại thời điểm đánh giá: nhập danh mục thủ công, Canvas phân tích màu, chưa tích hợp model nhận diện hoặc xóa nền. Không có nút AI mô phỏng. Interface `ImageProcessor` và trường Blob `processedImage` đã chuẩn bị trong `src/types.ts`.
 
 | Ứng viên                               | Dung lượng và giấy phép                                                                                                                            | Tương thích, tốc độ                                                                                                                                                                 | Quyết định                                                                                         |
 | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |

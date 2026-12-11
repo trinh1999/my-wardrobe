@@ -10,7 +10,7 @@ import {
   readBackup,
   restoreBackup,
 } from "../src/services/backup";
-import { generateOutfits } from "../src/services/recommendation";
+import { legacyOutfits as generateOutfits } from "./fixtures";
 import { item, wardrobe } from "./fixtures";
 const databases: WardrobeDatabase[] = [];
 function database() {
@@ -190,4 +190,99 @@ describe("restore atomicity", () => {
     expect(await db.clothes.count()).toBe(1);
     expect((await db.clothes.get("existing"))!.name).toBe("existing");
   });
+});
+
+describe("restore through Vue reactive state", () => {
+  it.each([1, 100])(
+    "restores %i ZIP records with intact Blob images in Merge and Replace",
+    async (count) => {
+      const { ref, reactive, isProxy, toRaw } = await import("vue");
+      const { makeBackupZip } = await import("./backup-fixture");
+      const image = item("image", "Áo").image;
+      const bytes = new Uint8Array(await image.arrayBuffer());
+      const zip = await makeBackupZip(count, bytes, image.type);
+      const parsed = await readBackup(new Blob([new Uint8Array(zip)]));
+      const pending = ref(parsed);
+      expect(isProxy(parsed)).toBe(false);
+      expect(isProxy(pending.value.clothes[0])).toBe(true);
+      expect(isProxy(pending.value.clothes[0]!.styles)).toBe(true);
+      expect(() => structuredClone(pending.value.clothes[0])).toThrow();
+      expect(() =>
+        structuredClone(pending.value.clothes[0]!.image),
+      ).not.toThrow();
+      // Explicit nested proxies survive a shallow toRaw and must be handled too.
+      toRaw(pending.value.clothes[0]!).styles = reactive(["Tối giản"]);
+      for (const mode of ["merge", "replace"] as const) {
+        const target = database();
+        await target.clothes.bulkPut([
+          item("restore-001", "Áo", { name: "Local edit" }),
+          item("local-only", "Quần"),
+        ]);
+        await restoreBackup(pending.value, mode, target);
+        expect(await target.clothes.count()).toBe(
+          count + (mode === "merge" ? 1 : 0),
+        );
+        expect((await target.clothes.get("restore-001"))!.name).toBe(
+          mode === "merge" ? "Local edit" : "Món đồ backup 1",
+        );
+        const restored = await target.clothes.get(
+          count > 1 ? "restore-100" : "restore-001",
+        );
+        expect(restored!.image).toBeInstanceOf(Blob);
+        expect(new Uint8Array(await restored!.image.arrayBuffer())).toEqual(
+          bytes,
+        );
+        target.close();
+        await target.open();
+        expect(await target.clothes.count()).toBe(
+          count + (mode === "merge" ? 1 : 0),
+        );
+      }
+    },
+  );
+  it("normalizes records in all four tables and preserves related data", async () => {
+    const { reactive, ref } = await import("vue");
+    const source = database();
+    await source.clothes.put(item("top", "Áo"));
+    const outfit = generateOutfits(await source.clothes.toArray(), {
+      style: "Tối giản",
+      occasion: "Hằng ngày",
+      season: "Quanh năm",
+    })[0]!;
+    await source.outfits.put(outfit);
+    await markWorn(outfit.id, source);
+    await source.settings.put({ key: "lastBackup", value: "2026-12-11" });
+    const pending = ref(await readBackup(await exportBackup(source)));
+    pending.value.outfits[0]!.clothingIds = reactive(["top"]);
+    pending.value.wearHistory[0]!.clothingIds = reactive(["top"]);
+    const target = database();
+    await restoreBackup(pending.value, "replace", target);
+    expect(await target.clothes.count()).toBe(1);
+    expect(await target.outfits.count()).toBe(1);
+    expect(await target.wearHistory.count()).toBe(1);
+    expect((await target.settings.get("lastBackup"))!.value).toBe("2026-12-11");
+  });
+  it.each(["merge", "replace"] as const)(
+    "rolls back %s after an earlier write succeeds and a later record fails",
+    async (mode) => {
+      const { reactive } = await import("vue");
+      const target = database();
+      await target.clothes.put(item("existing", "Áo"));
+      await target.settings.put({ key: "keep", value: true });
+      const payload = reactive({
+        clothes: [
+          item("first", "Áo"),
+          { ...item("bad", "Áo"), id: undefined } as any,
+        ],
+        outfits: [],
+        wearHistory: [],
+        settings: [],
+      });
+      await expect(restoreBackup(payload, mode, target)).rejects.toThrow();
+      expect((await target.clothes.toArray()).map((c) => c.id)).toEqual([
+        "existing",
+      ]);
+      expect((await target.settings.get("keep"))!.value).toBe(true);
+    },
+  );
 });

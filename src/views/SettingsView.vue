@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { onMounted, ref, shallowRef } from "vue";
 import {
   Download,
   Upload,
@@ -20,11 +20,15 @@ import {
   type BackupData,
 } from "../services/backup";
 import { useWardrobe } from "../stores/wardrobe";
+import WardrobeAnalysisPanel from "../components/WardrobeAnalysisPanel.vue";
+import AiSettings from "../components/AiSettings.vue";
+import PreferencesPanel from "../components/PreferencesPanel.vue";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
 const store = useWardrobe(),
   input = ref<HTMLInputElement>(),
   busy = ref(false),
-  pending = ref<BackupData | null>(null),
+  // A backup is an immutable preview, not an editable reactive form.
+  pending = shallowRef<BackupData | null>(null),
   mode = ref<"merge" | "replace">("merge"),
   confirm = ref<"restore" | "clear" | "">(""),
   usage = ref(0),
@@ -104,6 +108,7 @@ async function importFile(event: Event) {
 async function restore() {
   if (!pending.value) return;
   busy.value = true;
+  error.value = "";
   try {
     await restoreBackup(pending.value, mode.value);
     await store.refresh();
@@ -145,6 +150,8 @@ async function clear() {
     </div>
   </section>
   <div class="settings-grid">
+    <AiSettings />
+    <WardrobeAnalysisPanel /><PreferencesPanel />
     <section class="settings-card">
       <div class="settings-heading">
         <span class="round-icon"><Database :size="22" /></span>
@@ -280,16 +287,17 @@ async function clear() {
       <ShieldCheck :size="32" :stroke-width="1.2" />
       <h2>Riêng tư từ thiết kế.</h2>
       <p>
-        Ảnh và tủ đồ được lưu trong IndexedDB trên trình duyệt này. Không tài
-        khoản, không máy chủ, không gửi ảnh ra ngoài.
+        Ảnh và tủ đồ được lưu trong IndexedDB trên trình duyệt này. Chế độ
+        offline không gửi ảnh ra ngoài; AI chỉ gửi ảnh nhỏ và metadata sau khi
+        bạn đồng ý và nhấn nút AI.
       </p>
       <p>
         Ứng dụng không tự đồng bộ giữa thiết bị. Chuyển tủ đồ bằng file backup
         ZIP.
       </p>
       <div class="privacy-note">
-        <Info :size="16" />Nhận diện quần áo và xóa nền AI chưa được bật. Nhập
-        thông tin thủ công giúp ứng dụng nhẹ và tương thích hơn.
+        <Info :size="16" />Nhận diện quần áo AI là tùy chọn, cần cấu hình trong
+        phiên. Xóa nền AI chưa tích hợp; bạn có thể nhập thủ công.
       </div>
     </section>
     <section class="settings-card danger-zone">

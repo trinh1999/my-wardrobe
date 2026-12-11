@@ -42,3 +42,26 @@ export function wardrobe() {
     item("coat", "Áo khoác"),
   ];
 }
+
+// Historical v1 backups may contain partial outfits; persistence tests must retain that coverage.
+export function legacyOutfits(
+  clothes: Clothing[],
+  _options?: unknown,
+): import("../src/types").Outfit[] {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: crypto.randomUUID(),
+      name: "Outfit v1",
+      clothingIds: clothes.map((c) => c.id),
+      score: 80,
+      reasons: ["Dữ liệu lịch sử"],
+      tips: "Ghi chú cũ",
+      missing: [],
+      notes: "",
+      wearCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+}

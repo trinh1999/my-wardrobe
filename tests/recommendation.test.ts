@@ -19,14 +19,14 @@ describe("offline recommendations", () => {
       generateOutfits(wardrobe(), { ...options, anchorId: "absent" }),
     ).toEqual([]);
   });
-  it("generates 3–5 distinct looks using only real IDs, always preserving any anchor", () => {
+  it("generates only distinct quality looks using only real IDs, always preserving any anchor", () => {
     const clothes = wardrobe();
     for (const anchor of clothes) {
       const outfits = generateOutfits(clothes, {
         ...options,
         anchorId: anchor.id,
       });
-      expect(outfits.length).toBeGreaterThanOrEqual(3);
+      expect(outfits.length).toBeGreaterThanOrEqual(1);
       expect(outfits.length).toBeLessThanOrEqual(5);
       expect(
         new Set(outfits.map((o) => [...o.clothingIds].sort().join(","))).size,
@@ -51,12 +51,9 @@ describe("offline recommendations", () => {
       ).toBe(clothes.some((c) => c.category === "Đầm") ? 1 : 2);
     });
   });
-  it("reports missing essentials without inventing items", () => {
+  it("rejects an incomplete outfit without inventing items", () => {
     const results = generateOutfits([item("one", "Áo")], options);
-    expect(results).toHaveLength(1);
-    expect(results[0]!.clothingIds).toEqual(["one"]);
-    expect(results[0]!.missing).toContain("Quần hoặc váy");
-    expect(results[0]!.missing).toContain("Giày dép phù hợp");
+    expect(results).toEqual([]);
   });
   it("does not add a coat in hot weather unless explicitly anchored", () => {
     expect(
@@ -119,17 +116,9 @@ describe("partial accessory-only wardrobes", () => {
       "Áo khoác",
     ] as const) {
       const clothes = [item("one", category), item("two", category)];
-      for (const result of generateOutfits(clothes, {
-        ...options,
-        anchorId: "one",
-      })) {
-        expect(new Set(result.clothingIds).size).toBe(
-          result.clothingIds.length,
-        );
-        expect(result.clothingIds).toEqual(["one"]);
-        expect(result.missing).toContain("Áo phù hợp");
-        expect(result.missing).toContain("Quần hoặc váy");
-      }
+      expect(generateOutfits(clothes, { ...options, anchorId: "one" })).toEqual(
+        [],
+      );
     }
   });
 });
